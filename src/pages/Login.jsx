@@ -113,6 +113,7 @@ export default function Login() {
   const [verPassReg, setVerPassReg] = useState(false);
   const [verConfirmar, setVerConfirmar] = useState(false);
   const [erroresReg, setErroresReg] = useState({});
+  const [terminos, setTerminos] = useState(false);
 
   // ── Estado login ─────────────────────────────────────────
   const [log, setLog] = useState({ correo: "", password: "" });
@@ -131,6 +132,7 @@ export default function Login() {
         : "",
       confirmar:
         reg.password !== reg.confirmar ? "Las contraseñas no coinciden" : "",
+      terminos: !terminos ? "Debes aceptar los términos y condiciones" : "",
     };
     setErroresReg(errs);
     if (Object.values(errs).some((e) => e)) return;
@@ -408,6 +410,8 @@ export default function Login() {
                     type="checkbox"
                     required
                     id="terminos"
+                    checked={terminos}
+                    onChange={(e) => setTerminos(e.target.checked)}
                     className="accent-[#534AB7]"
                   />
                   <label htmlFor="terminos" className="text-xs text-gray-500">
@@ -417,6 +421,11 @@ export default function Login() {
                     </span>
                   </label>
                 </div>
+                {erroresReg.terminos && (
+                  <p className="text-xs text-[#E24B4A] -mt-2">
+                    {erroresReg.terminos}
+                  </p>
+                )}
 
                 <button
                   type="submit"
