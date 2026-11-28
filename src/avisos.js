@@ -10,6 +10,10 @@
 /** Minutos antes del vencimiento en que la tarea se considera "por vencer". */
 export const MINUTOS_AVISO = 60;
 
+/** Solo se notifica una tarea vencida si venció hace menos de estas horas
+ *  (las tareas viejas olvidadas no deben llenar el celular de avisos). */
+export const HORAS_VENCIDA_RECIENTE = 24;
+
 const CLAVE_AVISADOS = "tf_avisos_enviados";
 
 /** Fecha y hora de vencimiento de la tarea en hora local, o null si no tiene fecha. */
@@ -36,7 +40,13 @@ export function estadoAviso(tarea, ahora = new Date()) {
   return null;
 }
 
-/** Texto corto: "en 15 min", "en 1 h 5 min", "hace 3 min". */
+/** true si la tarea está vencida desde hace menos de HORAS_VENCIDA_RECIENTE. */
+export function esVencidaReciente(tarea, ahora = new Date()) {
+  if (estadoAviso(tarea, ahora) !== "vencida") return false;
+  return (ahora - vencimientoDe(tarea)) / 3600000 < HORAS_VENCIDA_RECIENTE;
+}
+
+/** Texto corto: "en 15 min", "en 1 h 5 min", "hace 3 min", "hace 104 días". */
 export function textoTiempo(tarea, ahora = new Date()) {
   const vence = vencimientoDe(tarea);
   if (!vence) return "";
@@ -44,7 +54,13 @@ export function textoTiempo(tarea, ahora = new Date()) {
   const abs = Math.abs(total);
   const h = Math.floor(abs / 60);
   const m = abs % 60;
-  const t = h > 0 ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+  const dias = Math.floor(h / 24);
+  const t =
+    dias >= 2
+      ? `${dias} días`
+      : h > 0
+        ? `${h} h${m ? ` ${m} min` : ""}`
+        : `${m} min`;
   return total >= 0 ? `en ${t}` : `hace ${t}`;
 }
 
@@ -134,13 +150,14 @@ export async function revisarYNotificar(tareas, ahora = new Date()) {
   for (const t of tareas) {
     const estado = estadoAviso(t, ahora);
     if (!estado) continue;
+    if (estado === "vencida" && !esVencidaReciente(t, ahora)) continue;
     const clave = `${t.id}|${t.fecha}|${(t.hora || "").toString().slice(0, 5)}|${estado}`;
     if (avisados[clave]) continue;
 
     const enviado =
       estado === "por-vencer"
-        ? await notificar("⏰ Tarea por vencer", `"${t.titulo}" vence ${textoTiempo(t, ahora)}.`, `tf-${t.id}`)
-        : await notificar("⚠️ Tarea vencida", `"${t.titulo}" venció ${textoTiempo(t, ahora)} y no está finalizada.`, `tf-${t.id}`);
+        ? await notificar("Tarea por vencer", `"${t.titulo}" vence ${textoTiempo(t, ahora)}.`, `tf-${t.id}`)
+        : await notificar("Tarea vencida", `"${t.titulo}" venció ${textoTiempo(t, ahora)} y no está finalizada.`, `tf-${t.id}`);
 
     if (enviado) {
       avisados[clave] = Date.now();

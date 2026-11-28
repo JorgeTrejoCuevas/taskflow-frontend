@@ -9,6 +9,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
   estadoAviso,
+  esVencidaReciente,
   textoTiempo,
   avisosSoportados,
   permisoActual,
@@ -109,7 +110,7 @@ export default function Dashboard() {
     setPermiso(r);
     if (r === "granted") {
       await notificar(
-        "🔔 Avisos activados",
+        "Avisos activados",
         `TaskFlow te avisará cuando a una tarea le falten ${MINUTOS_AVISO} minutos o menos.`,
         "tf-activado",
       );
@@ -248,7 +249,10 @@ export default function Dashboard() {
       : tareas.filter((t) => t.estado === filtroEstado);
 
   const porVencer = tareas.filter((t) => estadoAviso(t, ahora) === "por-vencer");
-  const vencidas = tareas.filter((t) => estadoAviso(t, ahora) === "vencida");
+  const vencidas = tareas.filter((t) => esVencidaReciente(t, ahora));
+  const vencidasViejas = tareas.filter(
+    (t) => estadoAviso(t, ahora) === "vencida" && !esVencidaReciente(t, ahora),
+  ).length;
 
   const pendientes = tareas.filter((t) => t.estado === "pendiente").length;
   const progreso = tareas.filter((t) => t.estado === "progreso").length;
@@ -325,7 +329,7 @@ export default function Dashboard() {
         <div className="bg-white border border-gray-100 rounded-xl p-4 shadow-sm mb-6">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <p className="font-semibold text-sm text-[#1C1A3A]">🔔 Avisos de vencimiento</p>
+              <p className="font-semibold text-sm text-[#1C1A3A]">Avisos de vencimiento</p>
               <p className="text-xs text-gray-500 mt-0.5">
                 {permiso === "granted"
                   ? `Activados: te avisamos cuando a una tarea le falten ${MINUTOS_AVISO} min o menos, y si se vence.`
@@ -346,18 +350,24 @@ export default function Dashboard() {
             )}
           </div>
 
-          {(porVencer.length > 0 || vencidas.length > 0) && (
+          {(porVencer.length > 0 || vencidas.length > 0 || vencidasViejas > 0) && (
             <div className="mt-3 space-y-1.5">
               {vencidas.map((t) => (
                 <p key={`v${t.id}`} className="text-xs font-medium bg-[#FCEBEB] text-[#A32D2D] rounded-lg px-3 py-2">
-                  ⚠️ <b>{t.titulo}</b> venció {textoTiempo(t, ahora)}
+                  <b>Vencida:</b> {t.titulo}, venció {textoTiempo(t, ahora)}
                 </p>
               ))}
               {porVencer.map((t) => (
                 <p key={`p${t.id}`} className="text-xs font-medium bg-[#FAEEDA] text-[#633806] rounded-lg px-3 py-2">
-                  ⏰ <b>{t.titulo}</b> vence {textoTiempo(t, ahora)}
+                  <b>Por vencer:</b> {t.titulo}, vence {textoTiempo(t, ahora)}
                 </p>
               ))}
+              {vencidasViejas > 0 && (
+                <p className="text-xs text-gray-500 px-1 pt-1">
+                  Además tienes {vencidasViejas}{" "}
+                  {vencidasViejas === 1 ? "tarea vencida" : "tareas vencidas"} hace más de un día sin finalizar.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -488,22 +498,22 @@ export default function Dashboard() {
                         {t.categoria}
                       </span>
                       <span className="text-xs text-gray-400">
-                        📅 {t.fecha}
+                        {t.fecha}
                       </span>
-                      <span className="text-xs text-gray-400">🕐 {t.hora}</span>
+                      <span className="text-xs text-gray-400">{(t.hora || "").toString().slice(0, 5)}</span>
                       {aviso === "por-vencer" && (
                         <span className="text-xs font-semibold text-[#633806] bg-[#FAEEDA] px-2 py-0.5 rounded-full whitespace-nowrap">
-                          ⏰ Vence {textoTiempo(t, ahora)}
+                          Vence {textoTiempo(t, ahora)}
                         </span>
                       )}
                       {aviso === "vencida" && (
                         <span className="text-xs font-semibold text-[#A32D2D] bg-[#FCEBEB] px-2 py-0.5 rounded-full whitespace-nowrap">
-                          ⚠️ Vencida
+                          Vencida
                         </span>
                       )}
                       {t.visibleEnWearable && (
                         <span className="text-xs text-[#534AB7]">
-                          ⌚ en reloj
+                          En reloj
                         </span>
                       )}
                     </div>
@@ -532,7 +542,7 @@ export default function Dashboard() {
                       title="Editar tarea"
                       className="text-xs text-gray-400 hover:text-[#534AB7] transition-colors opacity-0 group-hover:opacity-100 border border-gray-200 hover:border-[#534AB7] rounded-lg px-2 py-1"
                     >
-                      ✏️
+                      Editar
                     </button>
                     {/* ── NUEVO: botón eliminar ── */}
                     <button
@@ -541,7 +551,7 @@ export default function Dashboard() {
                       title="Eliminar tarea"
                       className="text-xs text-gray-400 hover:text-[#E24B4A] transition-colors opacity-0 group-hover:opacity-100 border border-gray-200 hover:border-[#E24B4A] rounded-lg px-2 py-1 disabled:opacity-40"
                     >
-                      {eliminando === t.id ? "..." : "🗑️"}
+                      {eliminando === t.id ? "..." : "Eliminar"}
                     </button>
                   </div>
                 </div>
