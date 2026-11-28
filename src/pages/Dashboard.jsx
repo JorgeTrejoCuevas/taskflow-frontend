@@ -7,6 +7,17 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import {
+  estadoAviso,
+  textoTiempo,
+  avisosSoportados,
+  permisoActual,
+  pedirPermiso,
+  registrarServiceWorker,
+  revisarYNotificar,
+  notificar,
+  MINUTOS_AVISO,
+} from "../avisos";
 
 const API = `${import.meta.env.VITE_API_URL}/api/tareas`;
 
@@ -46,7 +57,7 @@ const TAREA_VACIA = {
   categoria: "Trabajo",
   estado: "pendiente",
   prioridad: "media",
-  fecha: new Date().toISOString().split("T")[0],
+  fecha: new Date().toLocaleDateString("en-CA"),
   hora: "09:00",
 };
 
@@ -70,6 +81,40 @@ export default function Dashboard() {
   useEffect(() => {
     cargarTareas();
   }, []);
+
+  // ── Avisos de vencimiento ──
+  const [ahora, setAhora] = useState(new Date());
+  const [permiso, setPermiso] = useState(permisoActual());
+
+  // Reloj interno: cada 30 s recalcula qué tareas están por vencer
+  useEffect(() => {
+    if (permisoActual() === "granted") registrarServiceWorker();
+    const id = setInterval(() => setAhora(new Date()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Cada 5 min vuelve a pedir las tareas, por si se cambiaron desde el reloj
+  useEffect(() => {
+    const id = setInterval(() => cargarTareas(), 5 * 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Manda la notificación cuando una tarea entra en "por vencer" o "vencida"
+  useEffect(() => {
+    if (permiso === "granted" && tareas.length) revisarYNotificar(tareas, ahora);
+  }, [tareas, ahora, permiso]);
+
+  const activarAvisos = async () => {
+    const r = await pedirPermiso();
+    setPermiso(r);
+    if (r === "granted") {
+      await notificar(
+        "🔔 Avisos activados",
+        `TaskFlow te avisará cuando a una tarea le falten ${MINUTOS_AVISO} minutos o menos.`,
+        "tf-activado",
+      );
+    }
+  };
 
   const cargarTareas = async () => {
     try {
@@ -202,6 +247,9 @@ export default function Dashboard() {
       ? tareas
       : tareas.filter((t) => t.estado === filtroEstado);
 
+  const porVencer = tareas.filter((t) => estadoAviso(t, ahora) === "por-vencer");
+  const vencidas = tareas.filter((t) => estadoAviso(t, ahora) === "vencida");
+
   const pendientes = tareas.filter((t) => t.estado === "pendiente").length;
   const progreso = tareas.filter((t) => t.estado === "progreso").length;
   const finalizadas = tareas.filter((t) => t.estado === "finalizado").length;
@@ -272,6 +320,47 @@ export default function Dashboard() {
             </button>
           </div>
         )}
+
+        {/* Avisos de vencimiento */}
+        <div className="bg-white border border-gray-100 rounded-xl p-4 shadow-sm mb-6">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <p className="font-semibold text-sm text-[#1C1A3A]">🔔 Avisos de vencimiento</p>
+              <p className="text-xs text-gray-500 mt-0.5">
+                {permiso === "granted"
+                  ? `Activados: te avisamos cuando a una tarea le falten ${MINUTOS_AVISO} min o menos, y si se vence.`
+                  : permiso === "denied"
+                    ? "Bloqueados en este navegador. Actívalos en la configuración del sitio (candado junto a la dirección)."
+                    : permiso === "no-soportado" || !avisosSoportados()
+                      ? "Este navegador no permite notificaciones. Usa Chrome."
+                      : "Recibe una notificación en tu celular o PC cuando una tarea esté por vencer."}
+              </p>
+            </div>
+            {permiso === "default" && (
+              <button
+                onClick={activarAvisos}
+                className="bg-[#534AB7] text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-[#3C3489] transition-colors"
+              >
+                Activar avisos
+              </button>
+            )}
+          </div>
+
+          {(porVencer.length > 0 || vencidas.length > 0) && (
+            <div className="mt-3 space-y-1.5">
+              {vencidas.map((t) => (
+                <p key={`v${t.id}`} className="text-xs font-medium bg-[#FCEBEB] text-[#A32D2D] rounded-lg px-3 py-2">
+                  ⚠️ <b>{t.titulo}</b> venció {textoTiempo(t, ahora)}
+                </p>
+              ))}
+              {porVencer.map((t) => (
+                <p key={`p${t.id}`} className="text-xs font-medium bg-[#FAEEDA] text-[#633806] rounded-lg px-3 py-2">
+                  ⏰ <b>{t.titulo}</b> vence {textoTiempo(t, ahora)}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Métricas */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -365,10 +454,17 @@ export default function Dashboard() {
               const est = COLOR_ESTADO[t.estado] || COLOR_ESTADO.pendiente;
               const catClass =
                 COLOR_CAT[t.categoria] || "bg-gray-100 text-gray-600";
+              const aviso = estadoAviso(t, ahora);
+              const borde =
+                aviso === "vencida"
+                  ? "border-[#E24B4A]"
+                  : aviso === "por-vencer"
+                    ? "border-[#EF9F27]"
+                    : "border-gray-100";
               return (
                 <div
                   key={t.id}
-                  className="bg-white border border-gray-100 rounded-xl px-5 py-4 flex items-center gap-4 hover:border-[#534AB7] transition-colors shadow-sm group"
+                  className={`bg-white border ${borde} rounded-xl px-5 py-4 flex items-center gap-4 hover:border-[#534AB7] transition-colors shadow-sm group`}
                 >
                   <div
                     className="w-3 h-3 rounded-full flex-shrink-0"
@@ -395,6 +491,16 @@ export default function Dashboard() {
                         📅 {t.fecha}
                       </span>
                       <span className="text-xs text-gray-400">🕐 {t.hora}</span>
+                      {aviso === "por-vencer" && (
+                        <span className="text-xs font-semibold text-[#633806] bg-[#FAEEDA] px-2 py-0.5 rounded-full whitespace-nowrap">
+                          ⏰ Vence {textoTiempo(t, ahora)}
+                        </span>
+                      )}
+                      {aviso === "vencida" && (
+                        <span className="text-xs font-semibold text-[#A32D2D] bg-[#FCEBEB] px-2 py-0.5 rounded-full whitespace-nowrap">
+                          ⚠️ Vencida
+                        </span>
+                      )}
                       {t.visibleEnWearable && (
                         <span className="text-xs text-[#534AB7]">
                           ⌚ en reloj
